@@ -1,16 +1,16 @@
 export const theme = {
   colors: {
-    background: '#0F172A', // Deep slate
-    surface: '#1E293B',    // Lighter slate for cards
-    primary: '#38BDF8',    // Sky blue
-    secondary: '#818CF8',  // Indigo
-    accent: '#F472B6',     // Pink
-    text: '#F8FAFC',
-    textSecondary: '#94A3B8',
-    success: '#10B981',
-    error: '#EF4444',
-    warning: '#F59E0B',
-    border: 'rgba(255, 255, 255, 0.1)',
+    background: '#000000', // Pure Black
+    surface: '#111111',    // Near Black
+    primary: '#FFFFFF',    // Pure White
+    secondary: '#888888',  // Medium Gray
+    accent: '#CCCCCC',     // Light Gray
+    text: '#FFFFFF',
+    textSecondary: '#AAAAAA',
+    success: '#FFFFFF',    // Using white for success in B&W
+    error: '#555555',      // Using dark gray for error
+    warning: '#888888',
+    border: '#222222',
   },
   spacing: {
     xs: 4,
@@ -20,9 +20,9 @@ export const theme = {
     xl: 32,
   },
   borderRadius: {
-    sm: 8,
-    md: 12,
-    lg: 20,
+    sm: 4,  // Sharper corners for B&W minimalist look
+    md: 8,
+    lg: 12,
     full: 9999,
   }
 };

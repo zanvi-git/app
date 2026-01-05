@@ -12,22 +12,90 @@ import {
   Alert
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { Upload, Image as ImageIcon, Video, Trash2, CheckCircle2, ChevronRight, HardDrive } from 'lucide-react-native';
+import { Upload, Image as ImageIcon, Video, Trash2, CheckCircle2, ChevronRight, HardDrive, RefreshCw } from 'lucide-react-native';
 import { theme } from './theme/colors';
 import { uploadFile } from './utils/upload';
+import axios from 'axios';
 
 const { width } = Dimensions.get('window');
 
-// For local development with Expo Go, use your machine's IP address
-// const SERVER_URL = 'http://192.168.x.x:5000'; 
-const DEFAULT_SERVER_URL = 'http://localhost:5000';
+// Production server URL on Render
+const DEFAULT_SERVER_URL = 'https://bkupbkup.onrender.com';
 const API_KEY = 'test-api-key-12345';
 
 export default function App() {
   const [uploading, setUploading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [progress, setProgress] = useState(0);
   const [recentUploads, setRecentUploads] = useState([]);
-  const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
+  const [stats, setStats] = useState({
+    photos: { count: 0, size: '0 B' },
+    videos: { count: 0, size: '0 B' },
+    general: { count: 0, size: '0 B' }
+  });
+
+  useEffect(() => {
+    fetchStats();
+  }, []);
+
+  const fetchStats = async () => {
+    setRefreshing(true);
+    try {
+      const response = await axios.get(`${DEFAULT_SERVER_URL}/files`, {
+        headers: { 'X-API-Key': API_KEY }
+      });
+
+      const files = response.data.files || [];
+
+      // Calculate real stats
+      const newStats = {
+        photos: { count: 0, totalBytes: 0 },
+        videos: { count: 0, totalBytes: 0 },
+        general: { count: 0, totalBytes: 0 }
+      };
+
+      files.forEach(file => {
+        const cat = file.category || 'general';
+        if (!newStats[cat]) newStats[cat] = { count: 0, totalBytes: 0 };
+        newStats[cat].count += 1;
+        newStats[cat].totalBytes += file.size || 0;
+      });
+
+      // Format sizes
+      const formattedStats = {};
+      Object.keys(newStats).forEach(key => {
+        formattedStats[key] = {
+          count: newStats[key].count,
+          size: formatBytes(newStats[key].totalBytes)
+        };
+      });
+
+      setStats(formattedStats);
+
+      // Update recent uploads (last 5)
+      const sorted = files.sort((a, b) => new Date(b.modified) - new Date(a.modified));
+      setRecentUploads(sorted.slice(0, 5).map(f => ({
+        id: f.filename,
+        name: f.filename,
+        category: f.category,
+        time: new Date(f.modified).toLocaleTimeString(),
+        size: f.size_human
+      })));
+
+    } catch (error) {
+      console.error('Fetch stats failed:', error);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const formatBytes = (bytes) => {
+    if (bytes === 0) return '0 B';
+    const k = 1024;
+    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  };
 
   const pickMedia = async (type) => {
     let result = await ImagePicker.launchImageLibraryAsync({
@@ -45,20 +113,11 @@ export default function App() {
     setUploading(true);
     setProgress(0);
     try {
-      const response = await uploadFile(uri, category, serverUrl, API_KEY, (p) => setProgress(p));
-
-      const newUpload = {
-        id: Date.now().toString(),
-        name: uri.split('/').pop(),
-        category,
-        time: new Date().toLocaleTimeString(),
-        size: response.metadata.size_human,
-      };
-
-      setRecentUploads([newUpload, ...recentUploads]);
+      await uploadFile(uri, category, DEFAULT_SERVER_URL, API_KEY, (p) => setProgress(p));
+      await fetchStats(); // Refresh stats after upload
       Alert.alert('Success', 'File uploaded successfully!');
     } catch (error) {
-      Alert.alert('Upload Failed', error.message || 'Check your server connection and API key.');
+      Alert.alert('Upload Failed', error.message || 'Check your connection to bkupbkup.onrender.com');
     } finally {
       setUploading(false);
       setProgress(0);
@@ -72,11 +131,11 @@ export default function App() {
       {/* Header */}
       <View style={styles.header}>
         <View>
-          <Text style={styles.greeting}>Cloud Backup</Text>
-          <Text style={styles.subGreeting}>Secure your memories</Text>
+          <Text style={styles.greeting}>BACKUP</Text>
+          <Text style={styles.subGreeting}>MINIMAL CLOUD STORAGE</Text>
         </View>
-        <TouchableOpacity style={styles.profileButton}>
-          <HardDrive color={theme.colors.primary} size={24} />
+        <TouchableOpacity style={styles.profileButton} onPress={fetchStats}>
+          {refreshing ? <ActivityIndicator color={theme.colors.primary} size="small" /> : <RefreshCw color={theme.colors.primary} size={20} />}
         </TouchableOpacity>
       </View>
 
@@ -86,7 +145,7 @@ export default function App() {
           <View style={styles.uploadProgressCard}>
             <View style={styles.uploadInfo}>
               <Upload color={theme.colors.primary} size={20} />
-              <Text style={styles.uploadingText}>Uploading File...</Text>
+              <Text style={styles.uploadingText}>UPLOADING...</Text>
               <Text style={styles.percentageText}>{Math.round(progress)}%</Text>
             </View>
             <View style={styles.progressBarBg}>
@@ -96,72 +155,63 @@ export default function App() {
         )}
 
         {/* Quick Actions */}
-        <Text style={styles.sectionTitle}>Quick Actions</Text>
+        <Text style={styles.sectionTitle}>ACTIONS</Text>
         <View style={styles.actionsGrid}>
           <TouchableOpacity
-            style={[styles.actionCard, { borderLeftColor: theme.colors.primary }]}
+            style={styles.actionCard}
             onPress={() => pickMedia('image')}
             disabled={uploading}
           >
-            <View style={[styles.iconContainer, { backgroundColor: 'rgba(56, 189, 248, 0.1)' }]}>
+            <View style={styles.iconContainer}>
               <ImageIcon color={theme.colors.primary} size={28} />
             </View>
-            <Text style={styles.actionLabel}>Upload Photo</Text>
+            <Text style={styles.actionLabel}>PHOTO</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.actionCard, { borderLeftColor: theme.colors.secondary }]}
+            style={styles.actionCard}
             onPress={() => pickMedia('video')}
             disabled={uploading}
           >
-            <View style={[styles.iconContainer, { backgroundColor: 'rgba(129, 140, 248, 0.1)' }]}>
-              <Video color={theme.colors.secondary} size={28} />
+            <View style={styles.iconContainer}>
+              <Video color={theme.colors.primary} size={28} />
             </View>
-            <Text style={styles.actionLabel}>Upload Video</Text>
+            <Text style={styles.actionLabel}>VIDEO</Text>
           </TouchableOpacity>
         </View>
 
-        {/* Categories / Stats */}
-        <Text style={styles.sectionTitle}>Storage Breakdown</Text>
+        {/* Categories / Real Stats */}
+        <Text style={styles.sectionTitle}>STORAGE</Text>
         <View style={styles.statsContainer}>
-          <View style={styles.statRow}>
-            <View style={styles.statInfo}>
-              <View style={[styles.dot, { backgroundColor: theme.colors.primary }]} />
-              <Text style={styles.statName}>Photos</Text>
+          {Object.keys(stats).map(cat => (
+            <View key={cat} style={styles.statRow}>
+              <View style={styles.statInfo}>
+                <View style={styles.dot} />
+                <Text style={styles.statName}>{cat.toUpperCase()}</Text>
+              </View>
+              <View style={styles.statValues}>
+                <Text style={styles.statCount}>{stats[cat].count} FILES</Text>
+                <Text style={styles.statValue}>{stats[cat].size}</Text>
+              </View>
             </View>
-            <Text style={styles.statValue}>1.2 GB</Text>
-          </View>
-          <View style={styles.statRow}>
-            <View style={styles.statInfo}>
-              <View style={[styles.dot, { backgroundColor: theme.colors.secondary }]} />
-              <Text style={styles.statName}>Videos</Text>
-            </View>
-            <Text style={styles.statValue}>4.5 GB</Text>
-          </View>
-          <View style={styles.statRow}>
-            <View style={styles.statInfo}>
-              <View style={[styles.dot, { backgroundColor: theme.colors.accent }]} />
-              <Text style={styles.statName}>Other</Text>
-            </View>
-            <Text style={styles.statValue}>0.3 GB</Text>
-          </View>
+          ))}
         </View>
 
         {/* Recent Activity */}
-        <Text style={styles.sectionTitle}>Recent Activity</Text>
+        <Text style={styles.sectionTitle}>RECENT</Text>
         {recentUploads.length === 0 ? (
           <View style={styles.emptyActivity}>
-            <Text style={styles.emptyText}>No recent uploads yet</Text>
+            <Text style={styles.emptyText}>NO RECENT ACTIVITY</Text>
           </View>
         ) : (
           recentUploads.map((item) => (
             <View key={item.id} style={styles.activityCard}>
               <View style={styles.activityIcon}>
-                <CheckCircle2 color={theme.colors.success} size={20} />
+                <CheckCircle2 color={theme.colors.primary} size={20} />
               </View>
               <View style={styles.activityMain}>
-                <Text style={styles.activityName} numberOfLines={1}>{item.name}</Text>
-                <Text style={styles.activityTime}>{item.category} • {item.time}</Text>
+                <Text style={styles.activityName} numberOfLines={1}>{item.name.toUpperCase()}</Text>
+                <Text style={styles.activityTime}>{item.category.toUpperCase()} • {item.time}</Text>
               </View>
               <Text style={styles.activitySize}>{item.size}</Text>
             </View>
@@ -183,21 +233,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border,
   },
   greeting: {
-    fontSize: 28,
-    fontWeight: 'bold',
+    fontSize: 32,
+    fontWeight: '900',
     color: theme.colors.text,
+    letterSpacing: 2,
   },
   subGreeting: {
-    fontSize: 16,
+    fontSize: 10,
     color: theme.colors.textSecondary,
     marginTop: 2,
+    letterSpacing: 1,
   },
   profileButton: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 44,
+    height: 44,
     backgroundColor: theme.colors.surface,
     justifyContent: 'center',
     alignItems: 'center',
@@ -208,20 +261,20 @@ const styles = StyleSheet.create({
     paddingBottom: theme.spacing.xl,
   },
   sectionTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: theme.colors.text,
+    fontSize: 12,
+    fontWeight: '900',
+    color: theme.colors.textSecondary,
     marginHorizontal: theme.spacing.lg,
     marginTop: theme.spacing.lg,
-    marginBottom: theme.spacing.md,
+    marginBottom: theme.spacing.sm,
+    letterSpacing: 2,
   },
   uploadProgressCard: {
     margin: theme.spacing.lg,
     padding: theme.spacing.md,
     backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.md,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.3)',
+    borderColor: theme.colors.primary,
   },
   uploadInfo: {
     flexDirection: 'row',
@@ -232,16 +285,16 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
     flex: 1,
     marginLeft: theme.spacing.sm,
-    fontWeight: '500',
+    fontWeight: '900',
+    fontSize: 12,
   },
   percentageText: {
     color: theme.colors.primary,
-    fontWeight: 'bold',
+    fontWeight: '900',
   },
   progressBarBg: {
-    height: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderRadius: 3,
+    height: 2,
+    backgroundColor: '#333',
     overflow: 'hidden',
   },
   progressBarFill: {
@@ -256,71 +309,91 @@ const styles = StyleSheet.create({
   actionCard: {
     width: (width - (theme.spacing.lg * 3)) / 2,
     backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.md,
     padding: theme.spacing.md,
     alignItems: 'center',
-    borderLeftWidth: 4,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
   },
   iconContainer: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 40,
+    height: 40,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: theme.spacing.sm,
   },
   actionLabel: {
     color: theme.colors.text,
-    fontWeight: '600',
-    fontSize: 14,
+    fontWeight: '900',
+    fontSize: 10,
+    letterSpacing: 1,
   },
   statsContainer: {
     marginHorizontal: theme.spacing.lg,
     backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
+    paddingHorizontal: theme.spacing.md,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
   },
   statRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: theme.spacing.sm,
+    paddingVertical: theme.spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border,
   },
   statInfo: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 4,
+    height: 4,
+    backgroundColor: theme.colors.primary,
     marginRight: theme.spacing.sm,
   },
   statName: {
+    color: theme.colors.text,
+    fontSize: 14,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  statValues: {
+    alignItems: 'flex-end',
+  },
+  statCount: {
     color: theme.colors.textSecondary,
-    fontSize: 15,
+    fontSize: 10,
+    fontWeight: '700',
   },
   statValue: {
     color: theme.colors.text,
-    fontWeight: '600',
+    fontWeight: '900',
+    fontSize: 14,
+    marginTop: 2,
   },
   emptyActivity: {
     marginHorizontal: theme.spacing.lg,
     padding: theme.spacing.xl,
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderStyle: 'dashed',
   },
   emptyText: {
     color: theme.colors.textSecondary,
-    fontStyle: 'italic',
+    fontSize: 10,
+    fontWeight: '700',
   },
   activityCard: {
     marginHorizontal: theme.spacing.lg,
-    marginBottom: theme.spacing.sm,
+    marginBottom: theme.spacing.xs,
     backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.md,
     padding: theme.spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: theme.colors.border,
   },
   activityIcon: {
     marginRight: theme.spacing.md,
@@ -330,16 +403,18 @@ const styles = StyleSheet.create({
   },
   activityName: {
     color: theme.colors.text,
-    fontWeight: '500',
-    fontSize: 15,
+    fontWeight: '900',
+    fontSize: 12,
   },
   activityTime: {
     color: theme.colors.textSecondary,
-    fontSize: 12,
+    fontSize: 9,
     marginTop: 2,
+    fontWeight: '700',
   },
   activitySize: {
-    color: theme.colors.textSecondary,
-    fontSize: 13,
+    color: theme.colors.text,
+    fontSize: 11,
+    fontWeight: '900',
   }
 });
